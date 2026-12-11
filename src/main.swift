@@ -545,13 +545,8 @@ Thread.detachNewThread {
                     usleep(12000)
                     postMouse(.leftMouseUp, .left, oneStartX, oneStartY, clickState: clickState)
                     lastClickMs = nowMs(); lastClickX = oneStartX; lastClickY = oneStartY
-                } else if maxFingers == 2 && !gestureActed && twoFrames >= 2 && twoDur >= 30 && twoDur < 350 {
-                    postMouse(.mouseMoved, .left, twoStartMX, twoStartMY, clickState: 0)
-                    usleep(10000)
-                    postMouse(.rightMouseDown, .right, twoStartMX, twoStartMY, clickState: 1)
-                    usleep(15000)
-                    postMouse(.rightMouseUp, .right, twoStartMX, twoStartMY, clickState: 1)
                 }
+                cursorMgr.showForMouse()
                 maxFingers = 0; gestureActed = false; twoFrames = 0
             }
             prevCount = activeCount

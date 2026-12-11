@@ -50,15 +50,26 @@ final class CursorManager {
 
     func hideForTouch() {
         lock.lock()
-        let shouldHide = !hidden || (CGCursorIsVisible() != 0)
-        hidden = true
+        let shouldHide = !hidden
+        if shouldHide { hidden = true }
         lock.unlock()
         if shouldHide {
             DispatchQueue.main.async {
-                if CGCursorIsVisible() != 0 {
-                    CGDisplayHideCursor(CGMainDisplayID())
-                }
+                CGDisplayHideCursor(CGMainDisplayID())
             }
+        }
+    }
+
+    func resetAndHide() {
+        lock.lock()
+        let wasHidden = hidden
+        hidden = true
+        lock.unlock()
+        DispatchQueue.main.async {
+            if wasHidden {
+                CGDisplayShowCursor(CGMainDisplayID())
+            }
+            CGDisplayHideCursor(CGMainDisplayID())
         }
     }
 
@@ -511,10 +522,12 @@ Thread.detachNewThread {
                     let dx = mx - threeStartMX
                     let dy = my - threeStartMY
                     if abs(dy) > 50.0 && abs(dy) > abs(dx) {
+                        cursorMgr.showForMouse()
                         if dy < 0 { triggerMissionControl() }
                         else { postKey(125, flags: [.maskControl, .maskSecondaryFn]) }
                         threeTriggered = true
                     } else if abs(dx) > 65.0 && abs(dx) > abs(dy) {
+                        cursorMgr.showForMouse()
                         postKey(dx < 0 ? 124 : 123, flags: [.maskControl, .maskSecondaryFn])
                         threeTriggered = true
                     }

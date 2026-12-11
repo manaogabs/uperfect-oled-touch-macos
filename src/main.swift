@@ -307,6 +307,8 @@ Thread.detachNewThread {
         var oneHolding = false
         var oneStartX = 0.0, oneStartY = 0.0
         var leftDragging = false
+        var primaryId: UInt8 = 255
+        var dragMissingSinceMs: UInt64 = 0
         var last1X = 0.0, last1Y = 0.0
         var lastClickMs: UInt64 = 0
         var lastClickX = 0.0, lastClickY = 0.0
@@ -334,35 +336,72 @@ Thread.detachNewThread {
 
             let (bounds, _) = displayTracker.current()
 
-            var fingers: [(Double, Double)] = []
+            var fingers: [(id: UInt8, x: Double, y: Double)] = []
             fingers.reserveCapacity(10)
             for i in 0..<10 {
                 let off = 1 + i * 5
                 if (buf[off] & 1) != 0 {
+                    let cid = buf[off] >> 1
                     let rx = UInt16(buf[off + 1]) | (UInt16(buf[off + 2]) << 8)
                     let ry = UInt16(buf[off + 3]) | (UInt16(buf[off + 4]) << 8)
-                    fingers.append(mapRaw(rx, ry, bounds))
+                    let (sx, sy) = mapRaw(rx, ry, bounds)
+                    fingers.append((cid, sx, sy))
                 }
             }
             let activeCount = fingers.count
             if activeCount > maxFingers { maxFingers = activeCount }
+
+            // Lock onto primary Contact ID while drawing so ghost/palm splits never cut the stroke
+            if leftDragging {
+                if let match = fingers.first(where: { $0.id == primaryId }) {
+                    dragMissingSinceMs = 0
+                    if match.x != last1X || match.y != last1Y {
+                        postMouse(.leftMouseDragged, .left, match.x, match.y, clickState: clickState)
+                        last1X = match.x; last1Y = match.y
+                    }
+                    prevCount = activeCount
+                    continue
+                } else if activeCount > 0 {
+                    if let closest = fingers.min(by: { hypot($0.x - last1X, $0.y - last1Y) < hypot($1.x - last1X, $1.y - last1Y) }),
+                       hypot(closest.x - last1X, closest.y - last1Y) < 80.0 {
+                        primaryId = closest.id
+                        dragMissingSinceMs = 0
+                        if closest.x != last1X || closest.y != last1Y {
+                            postMouse(.leftMouseDragged, .left, closest.x, closest.y, clickState: clickState)
+                            last1X = closest.x; last1Y = closest.y
+                        }
+                        prevCount = activeCount
+                        continue
+                    }
+                }
+                let tnow = nowMs()
+                if dragMissingSinceMs == 0 {
+                    dragMissingSinceMs = tnow
+                    prevCount = activeCount
+                    continue
+                } else if (tnow - dragMissingSinceMs) < 35 && activeCount == 0 {
+                    prevCount = activeCount
+                    continue
+                }
+                postMouse(.leftMouseUp, .left, last1X, last1Y, clickState: clickState)
+                leftDragging = false
+                primaryId = 255
+                dragMissingSinceMs = 0
+                gestureActed = true
+            }
 
             if activeCount != 1 {
                 if oneHolding {
                     holdState.lock.lock(); holdState.active = false; holdState.lock.unlock()
                     oneHolding = false
                 }
-                if leftDragging {
-                    postMouse(.leftMouseUp, .left, last1X, last1Y, clickState: clickState)
-                    leftDragging = false
-                    gestureActed = true
-                }
             }
 
             if activeCount == 1 && maxFingers <= 1 {
-                let (x, y) = fingers[0]
+                let (cid, x, y) = fingers[0]
                 if prevCount == 0 {
                     oneHolding = true
+                    primaryId = cid
                     oneStartX = x; oneStartY = y; last1X = x; last1Y = y
                     holdState.lock.lock()
                     holdState.active = true; holdState.triggered = false
@@ -378,22 +417,19 @@ Thread.detachNewThread {
                         holdState.lock.lock(); holdState.active = false; holdState.lock.unlock()
                         oneHolding = false
                         clickState = 1
+                        primaryId = cid
+                        dragMissingSinceMs = 0
                         postMouse(.mouseMoved, .left, oneStartX, oneStartY, clickState: 0)
                         postMouse(.leftMouseDown, .left, oneStartX, oneStartY, clickState: 1)
                         postMouse(.leftMouseDragged, .left, x, y, clickState: 1)
                         leftDragging = true; gestureActed = true
                         last1X = x; last1Y = y
                     }
-                } else if leftDragging {
-                    if x != last1X || y != last1Y {
-                        postMouse(.leftMouseDragged, .left, x, y, clickState: clickState)
-                        last1X = x; last1Y = y
-                    }
                 }
             } else if activeCount == 2 && maxFingers <= 2 {
-                let mx = (fingers[0].0 + fingers[1].0) * 0.5
-                let my = (fingers[0].1 + fingers[1].1) * 0.5
-                let dist = hypot(fingers[0].0 - fingers[1].0, fingers[0].1 - fingers[1].1)
+                let mx = (fingers[0].x + fingers[1].x) * 0.5
+                let my = (fingers[0].y + fingers[1].y) * 0.5
+                let dist = hypot(fingers[0].x - fingers[1].x, fingers[0].y - fingers[1].y)
                 if prevCount != 2 {
                     twoStartMX = mx; twoStartMY = my; twoStartDist = dist
                     twoPrevMX = mx; twoPrevMY = my; twoPrevDist = dist
@@ -426,8 +462,8 @@ Thread.detachNewThread {
                 }
             } else if activeCount == 3 {
                 gestureActed = true
-                let mx = (fingers[0].0 + fingers[1].0 + fingers[2].0) / 3.0
-                let my = (fingers[0].1 + fingers[1].1 + fingers[2].1) / 3.0
+                let mx = (fingers[0].x + fingers[1].x + fingers[2].x) / 3.0
+                let my = (fingers[0].y + fingers[1].y + fingers[2].y) / 3.0
                 if prevCount != 3 {
                     threeStartMX = mx; threeStartMY = my
                     threeTriggered = false

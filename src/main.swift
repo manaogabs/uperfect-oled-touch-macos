@@ -397,14 +397,17 @@ Thread.detachNewThread {
                         continue
                     }
                 }
-                let tnow = nowMs()
-                if dragMissingSinceMs == 0 {
-                    dragMissingSinceMs = tnow
-                    prevCount = activeCount
-                    continue
-                } else if (tnow - dragMissingSinceMs) < 35 && activeCount == 0 {
-                    prevCount = activeCount
-                    continue
+                // Only debounce if another contact is still present; if activeCount == 0, all fingers lifted -> release immediately!
+                if activeCount > 0 {
+                    let tnow = nowMs()
+                    if dragMissingSinceMs == 0 {
+                        dragMissingSinceMs = tnow
+                        prevCount = activeCount
+                        continue
+                    } else if (tnow - dragMissingSinceMs) < 35 {
+                        prevCount = activeCount
+                        continue
+                    }
                 }
                 postMouse(.leftMouseUp, .left, last1X, last1Y, clickState: clickState)
                 leftDragging = false

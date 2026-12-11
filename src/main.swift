@@ -279,6 +279,7 @@ Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
             overlay.show(cgX: hx, cgY: hy, progress: 1.0, completed: true)
             postMouse(.mouseMoved, .left, hx, hy, clickState: 0)
             usleep(8000)
+            print(String(format: "RIGHT_CLICK_RING (%.0f,%.0f)", hx, hy)); fflush(stdout)
             postMouse(.rightMouseDown, .right, hx, hy, clickState: 1)
             usleep(15000)
             postMouse(.rightMouseUp, .right, hx, hy, clickState: 1)
@@ -309,6 +310,7 @@ Thread.detachNewThread {
         var leftDragging = false
         var primaryId: UInt8 = 255
         var dragMissingSinceMs: UInt64 = 0
+        var dragTwoSinceMs: UInt64 = 0
         var last1X = 0.0, last1Y = 0.0
         var lastClickMs: UInt64 = 0
         var lastClickX = 0.0, lastClickY = 0.0
@@ -351,7 +353,28 @@ Thread.detachNewThread {
             let activeCount = fingers.count
             if activeCount > maxFingers { maxFingers = activeCount }
 
-            // Lock onto primary Contact ID while drawing so ghost/palm splits never cut the stroke
+            // Lock onto primary Contact ID while drawing, UNLESS user holds 2 real fingers (>45px apart for >=45ms) to pan/scroll
+            if leftDragging {
+                if activeCount == 2 && hypot(fingers[0].x - fingers[1].x, fingers[0].y - fingers[1].y) > 45.0 {
+                    let t2 = nowMs()
+                    if dragTwoSinceMs == 0 {
+                        dragTwoSinceMs = t2
+                    } else if (t2 - dragTwoSinceMs) >= 45 {
+                        print("2F_SCROLL_TAKEOVER"); fflush(stdout)
+                        postMouse(.leftMouseUp, .left, last1X, last1Y, clickState: clickState)
+                        leftDragging = false
+                        primaryId = 255
+                        dragMissingSinceMs = 0
+                        dragTwoSinceMs = 0
+                        gestureActed = true
+                        maxFingers = 2
+                        // Fall through to 2-finger handler below with prevCount != 2
+                        prevCount = 1
+                    }
+                } else {
+                    dragTwoSinceMs = 0
+                }
+            }
             if leftDragging {
                 if let match = fingers.first(where: { $0.id == primaryId }) {
                     dragMissingSinceMs = 0

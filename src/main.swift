@@ -426,6 +426,7 @@ Thread.detachNewThread {
                     oneHolding = true
                     primaryId = cid
                     oneStartX = x; oneStartY = y; last1X = x; last1Y = y
+                    postMouse(.mouseMoved, .left, x, y, clickState: 0)
                     holdState.lock.lock()
                     holdState.active = true; holdState.triggered = false
                     holdState.startMs = nowMs(); holdState.x = x; holdState.y = y
@@ -436,13 +437,14 @@ Thread.detachNewThread {
                     holdState.lock.unlock()
                     if didRight {
                         gestureActed = true
-                    } else if hypot(x - oneStartX, y - oneStartY) > 6.0 {
+                    } else if hypot(x - oneStartX, y - oneStartY) > 10.0 {
                         holdState.lock.lock(); holdState.active = false; holdState.lock.unlock()
                         oneHolding = false
                         clickState = 1
                         primaryId = cid
                         dragMissingSinceMs = 0
                         postMouse(.mouseMoved, .left, oneStartX, oneStartY, clickState: 0)
+                        usleep(4000)
                         postMouse(.leftMouseDown, .left, oneStartX, oneStartY, clickState: 1)
                         postMouse(.leftMouseDragged, .left, x, y, clickState: 1)
                         leftDragging = true; gestureActed = true
@@ -509,9 +511,9 @@ Thread.detachNewThread {
                         clickState = (clickState < 3) ? (clickState + 1) : 1
                     } else { clickState = 1 }
                     postMouse(.mouseMoved, .left, oneStartX, oneStartY, clickState: 0)
-                    usleep(6000)
+                    usleep(5000)
                     postMouse(.leftMouseDown, .left, oneStartX, oneStartY, clickState: clickState)
-                    usleep(12000)
+                    usleep(18000)
                     postMouse(.leftMouseUp, .left, oneStartX, oneStartY, clickState: clickState)
                     lastClickMs = nowMs(); lastClickX = oneStartX; lastClickY = oneStartY
                 }

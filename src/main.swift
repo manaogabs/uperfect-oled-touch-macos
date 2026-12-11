@@ -5,6 +5,8 @@ import IOKit
 import IOKit.usb
 import QuartzCore
 
+let SYNTHETIC_TAG: Int64 = 0x4F4C4544 // "OLED"
+
 struct Calib {
     var minX: Double = 0
     var maxX: Double = 1920
@@ -36,6 +38,41 @@ func saveCalib(_ c: Calib) {
     try? txt.write(toFile: path, atomically: true, encoding: .utf8)
     print("Saved calibration to \(path)")
 }
+
+final class CursorManager {
+    private let lock = NSLock()
+    private var hidden = false
+
+    init() {
+        cursor_enable_background_hide()
+    }
+
+    func hideForTouch() {
+        lock.lock()
+        let shouldHide = !hidden
+        if shouldHide { hidden = true }
+        lock.unlock()
+        if shouldHide {
+            DispatchQueue.main.async {
+                CGDisplayHideCursor(CGMainDisplayID())
+            }
+        }
+    }
+
+    func showForMouse() {
+        lock.lock()
+        let shouldShow = hidden
+        if shouldShow { hidden = false }
+        lock.unlock()
+        if shouldShow {
+            DispatchQueue.main.async {
+                CGDisplayShowCursor(CGMainDisplayID())
+            }
+        }
+    }
+}
+
+let cursorMgr = CursorManager()
 
 final class DisplayTracker {
     private let lock = NSLock()
@@ -152,6 +189,7 @@ func mapRaw(_ rx: UInt16, _ ry: UInt16, _ b: CGRect) -> (Double, Double) {
 
 func postMouse(_ type: CGEventType, _ btn: CGMouseButton, _ x: Double, _ y: Double, clickState: Int64 = 1) {
     if let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: CGPoint(x: x, y: y), mouseButton: btn) {
+        ev.setIntegerValueField(.eventSourceUserData, value: SYNTHETIC_TAG)
         if clickState > 0 { ev.setIntegerValueField(.mouseEventClickState, value: clickState) }
         ev.post(tap: .cghidEventTap)
     }
@@ -159,6 +197,7 @@ func postMouse(_ type: CGEventType, _ btn: CGMouseButton, _ x: Double, _ y: Doub
 
 func postScroll(dy: Int32, dx: Int32) {
     if let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0) {
+        ev.setIntegerValueField(.eventSourceUserData, value: SYNTHETIC_TAG)
         ev.post(tap: .cghidEventTap)
     }
 }
@@ -233,6 +272,32 @@ func runCalibrate() -> Int32 {
     return 0
 }
 
+func startRealMouseMonitor() {
+    let mask: CGEventMask =
+        (1 << CGEventType.mouseMoved.rawValue) |
+        (1 << CGEventType.leftMouseDown.rawValue) |
+        (1 << CGEventType.rightMouseDown.rawValue)
+    if let tap = CGEvent.tapCreate(
+        tap: .cghidEventTap,
+        place: .headInsertEventTap,
+        options: .listenOnly,
+        eventsOfInterest: mask,
+        callback: { _, _, event, _ in
+            if event.getIntegerValueField(.eventSourceUserData) != SYNTHETIC_TAG {
+                cursorMgr.showForMouse()
+            }
+            return Unmanaged.passUnretained(event)
+        },
+        userInfo: nil
+    ) {
+        let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        print("Mouse/trackpad monitor active (cursor auto-hides on touch, auto-shows on mouse)")
+        fflush(stdout)
+    }
+}
+
 loadCalib()
 if CommandLine.arguments.contains("--calibrate") {
     exit(runCalibrate())
@@ -247,7 +312,8 @@ CGDisplayRegisterReconfigurationCallback({ _, flags, _ in
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let overlay = TouchRingOverlay()
-print("oled-touch active (long-press ring + multi-touch + dynamic display tracking)")
+startRealMouseMonitor()
+print("oled-touch active (auto-hide cursor + long-press ring + multi-touch)")
 fflush(stdout)
 
 final class HoldState {
@@ -327,6 +393,7 @@ Thread.detachNewThread {
                 fputs("USB disconnected (\(kr)), waiting to reconnect...\n", stderr)
                 holdState.lock.lock(); holdState.active = false; holdState.lock.unlock()
                 if leftDragging { postMouse(.leftMouseUp, .left, last1X, last1Y, clickState: clickState) }
+                cursorMgr.showForMouse()
                 usb_abort_and_close()
                 break
             }
@@ -345,6 +412,9 @@ Thread.detachNewThread {
                 }
             }
             let activeCount = fingers.count
+            if activeCount > 0 {
+                cursorMgr.hideForTouch()
+            }
             if activeCount > maxFingers { maxFingers = activeCount }
 
             if activeCount != 1 {

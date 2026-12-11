@@ -1,10 +1,22 @@
 #include "usb_bridge.h"
+#include <dlfcn.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/usb/IOUSBLib.h>
 
 static IOUSBInterfaceInterface300 **g_intf = NULL;
+
+void cursor_enable_background_hide(void) {
+    typedef int (*CGSConnFn)(void);
+    typedef int (*CGSSetPropFn)(int, int, CFStringRef, CFTypeRef);
+    CGSConnFn mainConn = (CGSConnFn)dlsym(RTLD_DEFAULT, "CGSMainConnectionID");
+    CGSSetPropFn setProp = (CGSSetPropFn)dlsym(RTLD_DEFAULT, "CGSSetConnectionProperty");
+    if (mainConn && setProp) {
+        int cid = mainConn();
+        setProp(cid, cid, CFSTR("SetsCursorInBackground"), kCFBooleanTrue);
+    }
+}
 
 int usb_open_ctouch(void) {
     CFMutableDictionaryRef matching = IOServiceMatching(kIOUSBInterfaceClassName);

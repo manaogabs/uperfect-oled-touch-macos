@@ -4,6 +4,7 @@ import Foundation
 import IOKit
 import IOKit.usb
 import QuartzCore
+import ApplicationServices
 
 let SYNTHETIC_TAG: Int64 = 0x4F4C4544 // "OLED"
 
@@ -49,12 +50,14 @@ final class CursorManager {
 
     func hideForTouch() {
         lock.lock()
-        let shouldHide = !hidden
-        if shouldHide { hidden = true }
+        let shouldHide = !hidden || (CGCursorIsVisible() != 0)
+        hidden = true
         lock.unlock()
         if shouldHide {
             DispatchQueue.main.async {
-                CGDisplayHideCursor(CGMainDisplayID())
+                if CGCursorIsVisible() != 0 {
+                    CGDisplayHideCursor(CGMainDisplayID())
+                }
             }
         }
     }
@@ -313,6 +316,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let overlay = TouchRingOverlay()
 startRealMouseMonitor()
+print("AXIsProcessTrusted:", AXIsProcessTrusted()); fflush(stdout)
 print("oled-touch active (auto-hide cursor + long-press ring + multi-touch)")
 fflush(stdout)
 
@@ -412,7 +416,7 @@ Thread.detachNewThread {
                 }
             }
             let activeCount = fingers.count
-            if activeCount > 0 {
+            if prevCount == 0 && activeCount > 0 {
                 cursorMgr.hideForTouch()
             }
             if activeCount > maxFingers { maxFingers = activeCount }

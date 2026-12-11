@@ -1,5 +1,6 @@
 #include "usb_bridge.h"
 #include <dlfcn.h>
+#include <stdio.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOCFPlugIn.h>
@@ -14,7 +15,9 @@ void cursor_enable_background_hide(void) {
     CGSSetPropFn setProp = (CGSSetPropFn)dlsym(RTLD_DEFAULT, "CGSSetConnectionProperty");
     if (mainConn && setProp) {
         int cid = mainConn();
-        setProp(cid, cid, CFSTR("SetsCursorInBackground"), kCFBooleanTrue);
+        int rc = setProp(cid, cid, CFSTR("SetsCursorInBackground"), kCFBooleanTrue);
+        printf("SetsCursorInBackground cid=%d rc=%d\n", cid, rc);
+        fflush(stdout);
     }
 }
 

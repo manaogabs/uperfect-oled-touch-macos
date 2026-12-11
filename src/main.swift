@@ -423,14 +423,30 @@ Thread.detachNewThread {
             if activeCount == 1 && maxFingers <= 1 {
                 let (cid, x, y) = fingers[0]
                 if prevCount == 0 {
-                    oneHolding = true
-                    primaryId = cid
-                    oneStartX = x; oneStartY = y; last1X = x; last1Y = y
-                    postMouse(.mouseMoved, .left, x, y, clickState: 0)
-                    holdState.lock.lock()
-                    holdState.active = true; holdState.triggered = false
-                    holdState.startMs = nowMs(); holdState.x = x; holdState.y = y
-                    holdState.lock.unlock()
+                    let tnow = nowMs()
+                    if (tnow - lastClickMs) < 350 && hypot(x - lastClickX, y - lastClickY) < 35.0 {
+                        // Tap & Drag (also preserves clickState=2 if released quickly for double-tap!)
+                        clickState = (clickState < 3) ? (clickState + 1) : 1
+                        primaryId = cid
+                        dragMissingSinceMs = 0
+                        oneStartX = x; oneStartY = y; last1X = x; last1Y = y
+                        postMouse(.mouseMoved, .left, x, y, clickState: 0)
+                        usleep(5000)
+                        postMouse(.leftMouseDown, .left, x, y, clickState: clickState)
+                        usleep(12000)
+                        leftDragging = true
+                        oneHolding = false
+                        gestureActed = false
+                    } else {
+                        oneHolding = true
+                        primaryId = cid
+                        oneStartX = x; oneStartY = y; last1X = x; last1Y = y
+                        postMouse(.mouseMoved, .left, x, y, clickState: 0)
+                        holdState.lock.lock()
+                        holdState.active = true; holdState.triggered = false
+                        holdState.startMs = tnow; holdState.x = x; holdState.y = y
+                        holdState.lock.unlock()
+                    }
                 } else if oneHolding {
                     holdState.lock.lock()
                     let didRight = holdState.triggered
@@ -444,8 +460,13 @@ Thread.detachNewThread {
                         primaryId = cid
                         dragMissingSinceMs = 0
                         postMouse(.mouseMoved, .left, oneStartX, oneStartY, clickState: 0)
-                        usleep(4000)
+                        usleep(6000)
                         postMouse(.leftMouseDown, .left, oneStartX, oneStartY, clickState: 1)
+                        usleep(12000)
+                        let midX = (oneStartX + x) * 0.5
+                        let midY = (oneStartY + y) * 0.5
+                        postMouse(.leftMouseDragged, .left, midX, midY, clickState: 1)
+                        usleep(4000)
                         postMouse(.leftMouseDragged, .left, x, y, clickState: 1)
                         leftDragging = true; gestureActed = true
                         last1X = x; last1Y = y
